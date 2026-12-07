@@ -3,51 +3,46 @@ package vrcmonitor;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
-import javax.swing.AbstractCellEditor;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
-import javax.swing.DefaultListModel;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JEditorPane;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JList;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
-import javax.swing.JSpinner;
-import javax.swing.JTabbedPane;
-import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JTextPane;
-import javax.swing.ListSelectionModel;
-import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.event.HyperlinkEvent;
-import javax.swing.event.TableModelEvent;
-import javax.swing.table.DefaultTableModel;
-import javax.swing.table.TableCellEditor;
-import javax.swing.table.TableCellRenderer;
+import javax.swing.text.BadLocationException;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Cursor;
 import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Frame;
-import java.awt.Graphics2D;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
+import java.awt.GridLayout;
 import java.awt.MenuItem;
 import java.awt.PopupMenu;
 import java.awt.RenderingHints;
 import java.awt.SystemTray;
+import java.awt.Toolkit;
 import java.awt.TrayIcon;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
@@ -58,7 +53,7 @@ import java.nio.file.Files;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -69,22 +64,25 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.HashMap;
 
 /**
- * The main window: the watched-friends table, your own instance log, and the
- * background work (polling + live websocket) that feeds them.
+ * The main window: a dashboard of friend cards and your own instance log,
+ * plus the background work (polling + live websocket) that feeds them.
  */
 final class MainWindow extends JFrame {
 
-    private static final int DEFAULT_USER_INTERVAL = 60; // seconds between friend status sweeps
-    private static final int DEFAULT_USER_GAP      = 1;  // seconds between users within a sweep
-    private static final int DEFAULT_SELF_INTERVAL = 20; // seconds between own-presence polls
-    private static final int TRACKER_POLL_SECONDS  = 20; // fallback poll for tracked friends
-
+    private static final int TRACKER_POLL_SECONDS = 20; // fallback poll for tracked friends
+    private static final int MAX_LOG_LINES = 1000;
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
+
+    private static final String[] FILTER_LABELS = {"All friends", "In-game", "Active", "Offline"};
+    private static final String[] FILTER_STATES = {null, "online", "active", "offline"};
+    private static final String[] SORT_LABELS   = {"Sort: status", "Sort: name", "Sort: last checked"};
 
     private final VRChatApiClient api;
     private final Runnable onSessionExpired;
+    private final Settings settings = Settings.load();
 
     // ── Background work ──────────────────────────────────────────────────────
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4, r -> {
@@ -96,7 +94,6 @@ final class MainWindow extends JFrame {
     private ScheduledFuture<?> selfPollTask;
     private final AtomicBoolean checkingUsers = new AtomicBoolean(false);
     private final AtomicBoolean sessionExpiredHandled = new AtomicBoolean(false);
-    private volatile int userGapSeconds = DEFAULT_USER_GAP;
     private VRChatPipeline pipeline;
     private volatile boolean pipelineConnected = false;
 
@@ -108,19 +105,29 @@ final class MainWindow extends JFrame {
     private final AtomicInteger selfChecks = new AtomicInteger();
     private TrayIcon trayIcon;
 
-    // ── Widgets ──────────────────────────────────────────────────────────────
-    private DefaultTableModel tableModel;
-    private JTable userTable;
-    private JTextField userIdField;
-    private JTextField displayNameField;
-    private JTextArea logArea;
-    private JSpinner intervalSpinner;
-    private JLabel pipelineLabel;
+    // ── Widgets (Swing thread only) ──────────────────────────────────────────
+    private final CardLayout viewLayout = new CardLayout();
+    private final JPanel views = new JPanel(viewLayout);
+    private final CardLayout friendsBodyLayout = new CardLayout();
+    private final JPanel friendsBody = new JPanel(friendsBodyLayout);
+    private final CardGrid grid = new CardGrid();
+    private final Map<String, FriendCard> cards = new HashMap<>();
 
-    private JTextPane selfLogPane;
-    private JSpinner selfIntervalSpinner;
-    private JLabel selfStatusLabel;
-    private JLabel selfChecksLabel;
+    private final Ui.Pill wsPill = new Ui.Pill(11, false);
+    private StatCard statOnline;
+    private StatCard statActive;
+    private StatCard statOffline;
+    private StatCard statSelf;
+    private final JTextField searchField = new JTextField();
+    private final JComboBox<String> filterBox = new JComboBox<>(FILTER_LABELS);
+    private final JComboBox<String> sortBox = new JComboBox<>(SORT_LABELS);
+
+    private final Ui.Pill selfPill = new Ui.Pill(12, true);
+    private final JLabel selfChecksLabel = Ui.label("checks: 0", Theme.mono(Font.PLAIN, 11), Theme.TEXT_FAINT);
+    private final JTextPane selfLogPane = new JTextPane();
+
+    private final JTextArea logArea = new JTextArea();
+    private JDialog logDialog;
 
     MainWindow(VRChatApiClient api, Runnable onSessionExpired) {
         this.api = api;
@@ -141,9 +148,9 @@ final class MainWindow extends JFrame {
         });
 
         startUserMonitoring(0);
-        log("Monitoring started (every " + intervalSpinner.getValue() + "s)");
+        log("Monitoring started (every " + settings.userInterval + "s)");
         startSelfPolling(5);
-        log("Instance tracker started (every " + selfIntervalSpinner.getValue() + "s)");
+        log("Instance tracker started (every " + settings.selfInterval + "s)");
         startPipeline();
     }
 
@@ -153,202 +160,127 @@ final class MainWindow extends JFrame {
 
     private void buildUI() {
         setTitle("vrchat-monitor");
-        setSize(960, 760);
+        setSize(1040, 760);
+        setMinimumSize(new Dimension(760, 520));
         setLocationRelativeTo(null);
-        getContentPane().setBackground(Theme.BG);
 
-        JTabbedPane tabs = new JTabbedPane();
-        tabs.setFont(Theme.ui(Font.PLAIN, 13));
-        tabs.putClientProperty("JTabbedPane.tabType", "underlined");
-        tabs.addTab("monitor", buildMonitorTab());
-        tabs.addTab("instances", buildSelfInstancesTab());
-        add(tabs);
-    }
-
-    private JPanel buildMonitorTab() {
-        JPanel main = new JPanel(new BorderLayout(12, 12));
-        main.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
-        main.setBackground(Theme.BG);
-
-        // Add-user form
-        JPanel form = surfacePanel();
-        form.setLayout(new BorderLayout(10, 0));
-        form.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
-
-        JPanel inputs = new JPanel(new GridBagLayout());
-        inputs.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(4, 6, 4, 6);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-
-        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0;
-        inputs.add(dimLabel("user id"), gbc);
-        gbc.gridx = 1; gbc.weightx = 1.0;
-        userIdField = textField();
-        inputs.add(userIdField, gbc);
-        gbc.gridx = 2; gbc.weightx = 0;
-        JButton searchBtn = button("search", Theme.SURFACE2);
-        searchBtn.addActionListener(e -> showUserSearch());
-        inputs.add(searchBtn, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0;
-        inputs.add(dimLabel("display name"), gbc);
-        gbc.gridx = 1; gbc.weightx = 1.0;
-        displayNameField = textField();
-        inputs.add(displayNameField, gbc);
-        gbc.gridx = 2; gbc.weightx = 0;
-        JButton addBtn = button("+ add", Theme.ACCENT);
-        addBtn.setForeground(Color.WHITE);
-        addBtn.addActionListener(e -> addUser());
-        inputs.add(addBtn, gbc);
-
-        form.add(inputs, BorderLayout.CENTER);
-        main.add(form, BorderLayout.NORTH);
-
-        // Users table
-        JPanel center = new JPanel(new BorderLayout(0, 8));
-        center.setBackground(Theme.BG);
-
-        tableModel = new DefaultTableModel(new String[]{"name", "user id", "status", "last check", "track", ""}, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return c == 4 || c == 5; }
-            @Override public Class<?> getColumnClass(int c) { return c == 4 ? Boolean.class : Object.class; }
-        };
-        userTable = new JTable(tableModel);
-        userTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        userTable.setFont(Theme.mono(Font.PLAIN, 12));
-        userTable.setRowHeight(30);
-        userTable.setIntercellSpacing(new Dimension(0, 1));
-        styleTable(userTable);
-        userTable.getColumnModel().getColumn(2).setCellRenderer(new StatusCellRenderer());
-        fixColumnWidth(4, 50);
-        fixColumnWidth(5, 90);
-        HistoryButtonCell historyButton = new HistoryButtonCell();
-        userTable.getColumnModel().getColumn(5).setCellRenderer(historyButton);
-        userTable.getColumnModel().getColumn(5).setCellEditor(historyButton);
-        tableModel.addTableModelListener(e -> {
-            if (e.getType() != TableModelEvent.UPDATE || e.getColumn() != 4) return;
-            int row = e.getFirstRow();
-            if (row >= 0 && row < monitoredUsers.size())
-                setTracking(monitoredUsers.get(row).userId, (Boolean) tableModel.getValueAt(row, 4));
-        });
-
-        JScrollPane tableScroll = new JScrollPane(userTable);
-        tableScroll.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1, true));
-        tableScroll.getViewport().setBackground(Theme.SURFACE);
-        center.add(tableScroll, BorderLayout.CENTER);
-
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        buttons.setBackground(Theme.BG);
-        JButton removeBtn = button("remove", Theme.SURFACE2);
-        removeBtn.setForeground(Theme.ERROR);
-        removeBtn.addActionListener(e -> removeUser());
-        JButton checkNowBtn = button("check now", Theme.SURFACE2);
-        checkNowBtn.addActionListener(e -> manualCheck());
-        buttons.add(removeBtn);
-        buttons.add(checkNowBtn);
-        center.add(buttons, BorderLayout.SOUTH);
-        main.add(center, BorderLayout.CENTER);
-
-        // Settings + log
-        JPanel bottom = new JPanel(new BorderLayout(0, 8));
-        bottom.setBackground(Theme.BG);
-
-        JPanel settings = surfacePanel();
-        settings.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 6));
-        settings.add(dimLabel("interval (s)"));
-        intervalSpinner = new JSpinner(new SpinnerNumberModel(DEFAULT_USER_INTERVAL, 30, 3600, 30));
-        intervalSpinner.setFont(Theme.ui(Font.PLAIN, 12));
-        intervalSpinner.addChangeListener(e -> {
-            int seconds = (Integer) intervalSpinner.getValue();
-            startUserMonitoring(seconds);
-            log("Check interval updated to " + seconds + "s");
-        });
-        settings.add(intervalSpinner);
-
-        settings.add(Box.createHorizontalStrut(12));
-        settings.add(dimLabel("gap between users (s)"));
-        JSpinner gapSpinner = new JSpinner(new SpinnerNumberModel(DEFAULT_USER_GAP, 0, 30, 1));
-        gapSpinner.setFont(Theme.ui(Font.PLAIN, 12));
-        gapSpinner.addChangeListener(e -> {
-            userGapSeconds = (Integer) gapSpinner.getValue();
-            log("gap → " + userGapSeconds + "s");
-        });
-        settings.add(gapSpinner);
-
-        settings.add(Box.createHorizontalStrut(12));
-        JButton trayBtn = button("→ tray", Theme.SURFACE2);
-        trayBtn.addActionListener(e -> { if (trayIcon != null) hideToTray(); else setState(Frame.ICONIFIED); });
-        settings.add(trayBtn);
-
-        settings.add(Box.createHorizontalStrut(12));
-        pipelineLabel = new JLabel("● ws: connecting");
-        pipelineLabel.setFont(Theme.mono(Font.PLAIN, 11));
-        pipelineLabel.setForeground(Theme.TEXT_FAINT);
-        settings.add(pipelineLabel);
-        bottom.add(settings, BorderLayout.NORTH);
-
-        JPanel logPanel = surfacePanel();
-        logPanel.setLayout(new BorderLayout());
-        JLabel logHeader = new JLabel("  activity log");
-        logHeader.setFont(Theme.ui(Font.PLAIN, 11));
-        logHeader.setForeground(Theme.TEXT_FAINT);
-        logHeader.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.BORDER));
-        logHeader.setPreferredSize(new Dimension(0, 24));
-        logPanel.add(logHeader, BorderLayout.NORTH);
-
-        logArea = new JTextArea(7, 50);
         logArea.setEditable(false);
         logArea.setFont(Theme.mono(Font.PLAIN, 11));
         logArea.setBackground(Theme.SURFACE);
         logArea.setForeground(Theme.TEXT_DIM);
-        logArea.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
-        JScrollPane logScroll = new JScrollPane(logArea);
-        logScroll.setBorder(BorderFactory.createEmptyBorder());
-        logPanel.add(logScroll, BorderLayout.CENTER);
-        bottom.add(logPanel, BorderLayout.CENTER);
+        logArea.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
 
-        main.add(bottom, BorderLayout.SOUTH);
-        return main;
+        views.setOpaque(false);
+        views.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        views.add(buildFriendsView(), "friends");
+        views.add(buildSelfView(), "mine");
+
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(Theme.BG);
+        root.add(buildHeader(), BorderLayout.NORTH);
+        root.add(views, BorderLayout.CENTER);
+        setContentPane(root);
+
+        wsPill.set("Connecting", Theme.TEXT_DIM);
+        selfPill.set(Ui.statusText("offline"), Ui.statusColor("offline"));
+        refreshUserList();
     }
 
-    private JPanel buildSelfInstancesTab() {
-        JPanel root = new JPanel(new BorderLayout(10, 10));
-        root.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
-        root.setBackground(Theme.BG);
+    private JPanel buildHeader() {
+        JPanel header = new JPanel(new BorderLayout(16, 0));
+        header.setBackground(Theme.SURFACE);
+        header.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.BORDER),
+            BorderFactory.createEmptyBorder(12, 20, 12, 20)));
 
-        JPanel controls = surfacePanel();
-        controls.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 6));
+        Ui.Segmented switcher = new Ui.Segmented(new String[]{"Friends", "My instances"},
+            i -> viewLayout.show(views, i == 0 ? "friends" : "mine"));
+        header.add(row(12,
+            Ui.label("vrchat-monitor", Theme.mono(Font.BOLD, 16), Theme.ACCENT),
+            Ui.label("v" + VRChatMonitor.version(), Theme.mono(Font.PLAIN, 11), Theme.TEXT_FAINT),
+            switcher), BorderLayout.WEST);
 
-        controls.add(dimLabel("check every (s)"));
-        selfIntervalSpinner = new JSpinner(new SpinnerNumberModel(DEFAULT_SELF_INTERVAL, 10, 3600, 10));
-        selfIntervalSpinner.setFont(Theme.ui(Font.PLAIN, 12));
-        selfIntervalSpinner.addChangeListener(e -> startSelfPolling((Integer) selfIntervalSpinner.getValue()));
-        controls.add(selfIntervalSpinner);
+        JButton addButton = Ui.primary("+ Add friend");
+        addButton.addActionListener(e -> showAddFriend());
+        JButton menuButton = Ui.ghost("···");
+        menuButton.setFont(Theme.ui(Font.BOLD, 16));
+        menuButton.setToolTipText("Menu");
+        menuButton.addActionListener(e -> showMainMenu(menuButton));
+        header.add(row(10, wsPill, addButton, menuButton), BorderLayout.EAST);
+        return header;
+    }
 
-        controls.add(Box.createHorizontalStrut(16));
-        selfStatusLabel = new JLabel("● offline");
-        selfStatusLabel.setFont(Theme.mono(Font.PLAIN, 11));
-        selfStatusLabel.setForeground(Theme.DOT_OFFLINE);
-        controls.add(selfStatusLabel);
+    private JPanel buildFriendsView() {
+        JPanel view = new JPanel(new BorderLayout(0, 14));
+        view.setOpaque(false);
 
-        controls.add(Box.createHorizontalStrut(16));
-        selfChecksLabel = new JLabel("checks: 0");
-        selfChecksLabel.setFont(Theme.mono(Font.PLAIN, 11));
-        selfChecksLabel.setForeground(Theme.TEXT_FAINT);
-        controls.add(selfChecksLabel);
+        statOnline  = new StatCard("IN-GAME", Theme.DOT_ONLINE, () -> toggleFilter(1));
+        statActive  = new StatCard("ACTIVE", Theme.DOT_ACTIVE, () -> toggleFilter(2));
+        statOffline = new StatCard("OFFLINE", Theme.TEXT_DIM, () -> toggleFilter(3));
+        statSelf    = new StatCard("YOU", Theme.ACCENT, null);
+        statSelf.setValue("Offline");
+        JPanel stats = new JPanel(new GridLayout(1, 4, 12, 0));
+        stats.setOpaque(false);
+        stats.add(statOnline);
+        stats.add(statActive);
+        stats.add(statOffline);
+        stats.add(statSelf);
 
-        controls.add(Box.createHorizontalStrut(16));
-        JButton clearBtn = button("clear", Theme.SURFACE2);
-        clearBtn.setForeground(Theme.ERROR);
-        clearBtn.addActionListener(e -> {
+        Ui.placeholder(searchField, "Search friends");
+        searchField.setFont(Theme.ui(Font.PLAIN, 13));
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e)  { refreshUserList(); }
+            @Override public void removeUpdate(DocumentEvent e)  { refreshUserList(); }
+            @Override public void changedUpdate(DocumentEvent e) { refreshUserList(); }
+        });
+        filterBox.addActionListener(e -> refreshUserList());
+        sortBox.addActionListener(e -> refreshUserList());
+        JPanel toolbar = new JPanel(new BorderLayout(10, 0));
+        toolbar.setOpaque(false);
+        toolbar.add(searchField, BorderLayout.CENTER);
+        toolbar.add(row(10, filterBox, sortBox), BorderLayout.EAST);
+
+        JPanel north = new JPanel(new BorderLayout(0, 12));
+        north.setOpaque(false);
+        north.add(stats, BorderLayout.NORTH);
+        north.add(toolbar, BorderLayout.CENTER);
+        view.add(north, BorderLayout.NORTH);
+
+        JScrollPane gridScroll = new JScrollPane(grid);
+        gridScroll.setBorder(BorderFactory.createEmptyBorder());
+        gridScroll.setOpaque(false);
+        gridScroll.getViewport().setOpaque(false);
+        gridScroll.getVerticalScrollBar().setUnitIncrement(24);
+
+        JButton addButton = Ui.primary("+ Add friend");
+        addButton.addActionListener(e -> showAddFriend());
+        friendsBody.setOpaque(false);
+        friendsBody.add(gridScroll, "grid");
+        friendsBody.add(centerMessage("No friends yet", "Add someone to start watching their status.", addButton), "empty");
+        friendsBody.add(centerMessage("No matches", "Nobody fits the current search or filter.", null), "nomatch");
+        view.add(friendsBody, BorderLayout.CENTER);
+        return view;
+    }
+
+    private JPanel buildSelfView() {
+        JPanel view = new JPanel(new BorderLayout(0, 12));
+        view.setOpaque(false);
+
+        Ui.RoundedPanel bar = new Ui.RoundedPanel();
+        bar.setLayout(new BorderLayout());
+        bar.setBorder(BorderFactory.createEmptyBorder(10, 16, 10, 10));
+        bar.add(row(12, Ui.label("Your status", Theme.ui(Font.PLAIN, 12), Theme.TEXT_DIM), selfPill, selfChecksLabel),
+            BorderLayout.WEST);
+        JButton clear = Ui.ghost("Clear log");
+        clear.setForeground(Theme.ERROR);
+        clear.addActionListener(e -> {
             selfHistory.clear();
             refreshSelfLog();
             log("Instance log cleared");
         });
-        controls.add(clearBtn);
-        root.add(controls, BorderLayout.NORTH);
+        bar.add(clear, BorderLayout.EAST);
+        view.add(bar, BorderLayout.NORTH);
 
-        selfLogPane = new JTextPane();
         selfLogPane.setEditable(false);
         selfLogPane.setContentType("text/html");
         selfLogPane.setBackground(Theme.SURFACE);
@@ -357,63 +289,101 @@ final class MainWindow extends JFrame {
         JScrollPane scroll = new JScrollPane(selfLogPane);
         scroll.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1, true));
         scroll.getViewport().setBackground(Theme.SURFACE);
-        root.add(scroll, BorderLayout.CENTER);
+        view.add(scroll, BorderLayout.CENTER);
 
-        JLabel info = new JLabel("  polls /auth/user every N seconds · logs new instances while in-game · click world id to launch");
-        info.setFont(Theme.mono(Font.PLAIN, 10));
-        info.setForeground(Theme.TEXT_FAINT);
-        info.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-        root.add(info, BorderLayout.SOUTH);
-        return root;
+        view.add(Ui.label("Logs every new instance you join while in-game · click a world id to launch it",
+            Theme.mono(Font.PLAIN, 10), Theme.TEXT_FAINT), BorderLayout.SOUTH);
+        return view;
     }
 
-    private void styleTable(JTable t) {
-        t.setBackground(Theme.SURFACE);
-        t.setForeground(Theme.TEXT);
-        t.setGridColor(Theme.BORDER);
-        t.setSelectionBackground(Theme.ACCENT_DIM);
-        t.setSelectionForeground(Theme.TEXT);
-        t.setShowVerticalLines(false);
-        t.setShowHorizontalLines(true);
-        t.getTableHeader().setFont(Theme.ui(Font.PLAIN, 11));
-        t.getTableHeader().setBackground(Theme.SURFACE2);
-        t.getTableHeader().setForeground(Theme.TEXT_DIM);
-        t.getTableHeader().setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.BORDER));
-        t.putClientProperty("JTable.striped", true);
-    }
-
-    private void fixColumnWidth(int column, int width) {
-        userTable.getColumnModel().getColumn(column).setMinWidth(width);
-        userTable.getColumnModel().getColumn(column).setMaxWidth(width);
-        userTable.getColumnModel().getColumn(column).setPreferredWidth(width);
-    }
-
-    private JPanel surfacePanel() {
+    private JPanel centerMessage(String title, String sub, JButton action) {
         JPanel p = new JPanel();
-        p.setBackground(Theme.SURFACE);
-        p.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1, true));
+        p.setOpaque(false);
+        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        JLabel t = Ui.label(title, Theme.ui(Font.BOLD, 18), Theme.TEXT);
+        JLabel s = Ui.label(sub, Theme.ui(Font.PLAIN, 13), Theme.TEXT_DIM);
+        t.setAlignmentX(Component.CENTER_ALIGNMENT);
+        s.setAlignmentX(Component.CENTER_ALIGNMENT);
+        p.add(Box.createVerticalGlue());
+        p.add(t);
+        p.add(Box.createVerticalStrut(6));
+        p.add(s);
+        if (action != null) {
+            action.setAlignmentX(Component.CENTER_ALIGNMENT);
+            p.add(Box.createVerticalStrut(16));
+            p.add(action);
+        }
+        p.add(Box.createVerticalGlue());
         return p;
     }
 
-    private JLabel dimLabel(String text) {
-        JLabel l = new JLabel(text);
-        l.setFont(Theme.ui(Font.PLAIN, 11));
-        l.setForeground(Theme.TEXT_DIM);
-        return l;
+    /** Lays components out left to right, vertically centred, with a fixed gap. */
+    private static JPanel row(int gap, JComponent... items) {
+        JPanel p = new JPanel();
+        p.setOpaque(false);
+        p.setLayout(new BoxLayout(p, BoxLayout.X_AXIS));
+        for (int i = 0; i < items.length; i++) {
+            if (i > 0) p.add(Box.createHorizontalStrut(gap));
+            items[i].setAlignmentY(Component.CENTER_ALIGNMENT);
+            p.add(items[i]);
+        }
+        return p;
     }
 
-    private JTextField textField() {
-        JTextField f = new JTextField(20);
-        f.setFont(Theme.ui(Font.PLAIN, 13));
-        return f;
+    // ── Menus and dialogs ────────────────────────────────────────────────────
+
+    private void showMainMenu(Component invoker) {
+        JPopupMenu menu = new JPopupMenu();
+        addItem(menu, "Check friends now", this::manualCheck);
+        addItem(menu, "Settings…", this::showSettings);
+        addItem(menu, "Activity log", this::showActivityLog);
+        menu.addSeparator();
+        addItem(menu, "Hide to tray", () -> { if (trayIcon != null) hideToTray(); else setState(Frame.ICONIFIED); });
+        addItem(menu, "Exit", this::exitApp);
+        menu.show(invoker, invoker.getWidth() - menu.getPreferredSize().width, invoker.getHeight());
     }
 
-    private JButton button(String text, Color bg) {
-        JButton b = new JButton(text);
-        b.setFont(Theme.ui(Font.PLAIN, 12));
-        b.setBackground(bg);
-        b.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        return b;
+    private static void addItem(JPopupMenu menu, String text, Runnable action) {
+        JMenuItem item = new JMenuItem(text);
+        item.addActionListener(e -> action.run());
+        menu.add(item);
+    }
+
+    private void showSettings() {
+        new SettingsDialog(this, settings, () -> {
+            startUserMonitoring(2);
+            startSelfPolling(2);
+            log("Settings saved");
+        }).setVisible(true);
+    }
+
+    private void showAddFriend() {
+        new AddFriendDialog(this, api, scheduler, this::isAuthFailure, this::addFriend).setVisible(true);
+    }
+
+    private void showActivityLog() {
+        if (logDialog == null) {
+            logDialog = new JDialog(this, "Activity log", false);
+            logDialog.setSize(680, 440);
+            logDialog.setLocationRelativeTo(this);
+
+            JScrollPane scroll = new JScrollPane(logArea);
+            scroll.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1, true));
+            JButton clear = Ui.ghost("Clear");
+            clear.addActionListener(e -> logArea.setText(""));
+            JPanel bar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+            bar.setOpaque(false);
+            bar.add(clear);
+
+            JPanel panel = new JPanel(new BorderLayout(0, 8));
+            panel.setBackground(Theme.BG);
+            panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+            panel.add(scroll, BorderLayout.CENTER);
+            panel.add(bar, BorderLayout.SOUTH);
+            logDialog.setContentPane(panel);
+        }
+        logDialog.setVisible(true);
+        logDialog.toFront();
     }
 
     private void openLink(HyperlinkEvent ev) {
@@ -425,6 +395,10 @@ final class MainWindow extends JFrame {
     private void log(String message) {
         SwingUtilities.invokeLater(() -> {
             logArea.append("[" + LocalDateTime.now().format(CLOCK) + "] " + message + "\n");
+            if (logArea.getLineCount() > MAX_LOG_LINES) {
+                try { logArea.replaceRange("", 0, logArea.getLineEndOffset(200)); }
+                catch (BadLocationException ignored) { /* keep the log as is */ }
+            }
             logArea.setCaretPosition(logArea.getDocument().getLength());
         });
     }
@@ -434,6 +408,106 @@ final class MainWindow extends JFrame {
         try { task.run(); }
         catch (Throwable t) { log("Unexpected error: " + t); }
     }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Friend list: filtering, sorting, cards
+    // ═════════════════════════════════════════════════════════════════════════
+
+    /** An immutable copy of what the list needs, so sorting is not disturbed by background updates. */
+    private static final class Row {
+        final MonitoredUser user;
+        final String state;
+        final LocalDateTime checked;
+        final String lowerName;
+
+        Row(MonitoredUser user) {
+            this.user = user;
+            this.state = user.lastStatus != null ? user.lastStatus : "unknown";
+            this.checked = user.lastCheck;
+            this.lowerName = user.displayName.toLowerCase();
+        }
+
+        int rank() {
+            switch (state) {
+                case "online":  return 0;
+                case "active":  return 1;
+                case "offline": return 2;
+                default:        return 3;
+            }
+        }
+    }
+
+    private void toggleFilter(int index) {
+        filterBox.setSelectedIndex(filterBox.getSelectedIndex() == index ? 0 : index);
+    }
+
+    private Comparator<Row> comparator() {
+        Comparator<Row> byName = Comparator.comparing((Row r) -> r.lowerName);
+        switch (sortBox.getSelectedIndex()) {
+            case 1:  return byName;
+            case 2:  return Comparator.comparing((Row r) -> r.checked, Comparator.nullsLast(Comparator.reverseOrder()))
+                                      .thenComparing(byName);
+            default: return Comparator.comparingInt(Row::rank).thenComparing(byName);
+        }
+    }
+
+    /** Rebuilds the card grid and stat tiles from {@link #monitoredUsers}. Safe to call from any thread. */
+    private void refreshUserList() {
+        SwingUtilities.invokeLater(() -> {
+            List<Row> all = new ArrayList<>();
+            for (MonitoredUser u : monitoredUsers) all.add(new Row(u));
+
+            // Keep one card per friend and refresh what each shows
+            cards.keySet().removeIf(id -> findUser(id) == null);
+            for (Row r : all) {
+                FriendCard card = cards.computeIfAbsent(r.user.userId, id -> new FriendCard(r.user, cardActions));
+                card.update(r.user, trackers.get(r.user.userId));
+            }
+
+            // Stat tiles count everyone, regardless of the filter
+            int online = 0, active = 0, offline = 0;
+            for (Row r : all) {
+                if (r.state.equals("online")) online++;
+                else if (r.state.equals("active")) active++;
+                else if (r.state.equals("offline")) offline++;
+            }
+            statOnline.setValue(String.valueOf(online));
+            statActive.setValue(String.valueOf(active));
+            statOffline.setValue(String.valueOf(offline));
+            statOnline.setSubtitle("of " + all.size() + " friends");
+            int filter = filterBox.getSelectedIndex();
+            statOnline.setActive(filter == 1);
+            statActive.setActive(filter == 2);
+            statOffline.setActive(filter == 3);
+
+            // Apply search + filter + sort
+            String query = searchField.getText().trim().toLowerCase();
+            List<Row> visible = new ArrayList<>();
+            for (Row r : all) {
+                if (!query.isEmpty() && !r.lowerName.contains(query)) continue;
+                if (FILTER_STATES[filter] != null && !FILTER_STATES[filter].equals(r.state)) continue;
+                visible.add(r);
+            }
+            visible.sort(comparator());
+
+            grid.removeAll();
+            for (Row r : visible) grid.add(cards.get(r.user.userId));
+            grid.revalidate();
+            grid.repaint();
+
+            friendsBodyLayout.show(friendsBody, all.isEmpty() ? "empty" : visible.isEmpty() ? "nomatch" : "grid");
+        });
+    }
+
+    private final FriendCard.Actions cardActions = new FriendCard.Actions() {
+        @Override public void openInstances(String userId) { openUserWindow(userId); }
+        @Override public void setTracking(String userId, boolean enabled) { setTrackingEnabled(userId, enabled); }
+        @Override public void copyId(String userId) {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(userId), null);
+            log("Copied user ID " + userId);
+        }
+        @Override public void remove(String userId) { confirmRemove(userId); }
+    };
 
     // ═════════════════════════════════════════════════════════════════════════
     // Session expiry
@@ -469,9 +543,8 @@ final class MainWindow extends JFrame {
 
     private void startUserMonitoring(int initialDelaySeconds) {
         if (userCheckTask != null) userCheckTask.cancel(false);
-        int interval = (Integer) intervalSpinner.getValue();
         userCheckTask = scheduler.scheduleWithFixedDelay(
-            () -> safely(this::checkUsers), initialDelaySeconds, interval, TimeUnit.SECONDS);
+            () -> safely(this::checkUsers), initialDelaySeconds, settings.userInterval, TimeUnit.SECONDS);
     }
 
     private void manualCheck() {
@@ -495,7 +568,7 @@ final class MainWindow extends JFrame {
                     log("Error checking " + user.displayName + ": " + e.getMessage());
                 }
                 if (i < users.size() - 1) {
-                    try { Thread.sleep(userGapSeconds * 1000L); }
+                    try { Thread.sleep(settings.userGap * 1000L); }
                     catch (InterruptedException ex) { Thread.currentThread().interrupt(); return; }
                 }
             }
@@ -545,6 +618,7 @@ final class MainWindow extends JFrame {
     }
 
     private void notifyUser(String title, String message) {
+        if (!settings.notifications) return;
         scheduler.execute(() -> {
             try {
                 Notifier.send(title, message);
@@ -561,9 +635,8 @@ final class MainWindow extends JFrame {
 
     private void startSelfPolling(int initialDelaySeconds) {
         if (selfPollTask != null) selfPollTask.cancel(false);
-        int interval = (Integer) selfIntervalSpinner.getValue();
         selfPollTask = scheduler.scheduleWithFixedDelay(
-            () -> safely(this::pollSelf), initialDelaySeconds, interval, TimeUnit.SECONDS);
+            () -> safely(this::pollSelf), initialDelaySeconds, settings.selfInterval, TimeUnit.SECONDS);
     }
 
     /**
@@ -581,9 +654,11 @@ final class MainWindow extends JFrame {
             boolean online  = world.startsWith("wrld_");
 
             SwingUtilities.invokeLater(() -> {
+                String state = online ? "online" : "offline";
                 selfChecksLabel.setText("checks: " + checks);
-                selfStatusLabel.setText(online ? "● online" : "● offline");
-                selfStatusLabel.setForeground(online ? Theme.DOT_ONLINE : Theme.DOT_OFFLINE);
+                selfPill.set(Ui.statusText(state), Ui.statusColor(state));
+                statSelf.setValue(Ui.statusText(state));
+                statSelf.setSubtitle("checked " + LocalDateTime.now().format(CLOCK));
             });
             if (online != selfOnline) {
                 selfOnline = online;
@@ -622,7 +697,7 @@ final class MainWindow extends JFrame {
         });
     }
 
-    private void setTracking(String userId, boolean enabled) {
+    private void setTrackingEnabled(String userId, boolean enabled) {
         if (enabled) {
             UserInstanceTracker t = trackerFor(userId);
             startTracking(t);
@@ -633,6 +708,7 @@ final class MainWindow extends JFrame {
             stopTracking(t);
             log("Instance tracking disabled for " + t.displayName);
         }
+        refreshUserList();
     }
 
     private void startTracking(UserInstanceTracker t) {
@@ -680,6 +756,7 @@ final class MainWindow extends JFrame {
         if (!t.history.add(new InstanceRecord(world, instance, viaWebSocket))) return;
         t.online = true;
         log((viaWebSocket ? "[ws] " : "[poll] ") + "new instance for " + t.displayName + ": " + world + " / " + instance);
+        refreshUserList();
         SwingUtilities.invokeLater(() -> {
             if (t.window != null && t.window.isDisplayable()) t.window.refreshLog();
         });
@@ -690,7 +767,7 @@ final class MainWindow extends JFrame {
         UserInstanceTracker t = trackerFor(userId);
         if (!t.tracking) {
             startTracking(t);
-            refreshUserList(); // updates the "track" checkbox
+            refreshUserList();
             log("Instance tracking auto-enabled for " + t.displayName);
         }
         if (t.window != null && t.window.isDisplayable()) {
@@ -710,15 +787,15 @@ final class MainWindow extends JFrame {
         pipeline = new VRChatPipeline(api, new VRChatPipeline.Listener() {
             @Override public void onConnected() {
                 pipelineConnected = true;
-                setPipelineLabel("● ws: live", Theme.DOT_ONLINE);
+                setPipelineLabel("Live feed", Theme.DOT_ONLINE);
             }
             @Override public void onDisconnected(String reason) {
                 pipelineConnected = false;
-                setPipelineLabel("● ws: reconnecting", Theme.WARNING);
+                setPipelineLabel("Reconnecting", Theme.WARNING);
             }
             @Override public void onAuthFailed() {
                 pipelineConnected = false;
-                setPipelineLabel("● ws: unauthorized", Theme.ERROR);
+                setPipelineLabel("Unauthorized", Theme.ERROR);
                 handleSessionExpired();
             }
             @Override public void onFriendLocation(String userId, String location) {
@@ -751,46 +828,34 @@ final class MainWindow extends JFrame {
     }
 
     private void setPipelineLabel(String text, Color color) {
-        SwingUtilities.invokeLater(() -> {
-            pipelineLabel.setText(text);
-            pipelineLabel.setForeground(color);
-        });
+        SwingUtilities.invokeLater(() -> wsPill.set(text, color));
     }
 
     // ═════════════════════════════════════════════════════════════════════════
-    // Users list
+    // Users list changes
     // ═════════════════════════════════════════════════════════════════════════
 
-    private void addUser() {
-        String id   = userIdField.getText().trim();
-        String name = displayNameField.getText().trim();
-        if (id.isEmpty() || name.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Please enter both User ID and Display Name", "Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        if (findUser(id) != null) {
-            JOptionPane.showMessageDialog(this, "User already monitored", "Warning", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
+    /** Adds a friend. Returns an error message for the dialog to show, or null on success. */
+    private String addFriend(String id, String name) {
+        if (id.isEmpty() || name.isEmpty()) return "Enter both a user ID and a display name.";
+        if (findUser(id) != null) return "That friend is already in your list.";
         monitoredUsers.add(new MonitoredUser(id, name));
         refreshUserList();
         saveUsers();
         log("Added " + name + " to monitoring list");
-        userIdField.setText("");
-        displayNameField.setText("");
+        scheduler.execute(() -> safely(this::checkUsers)); // show their status right away
+        return null;
     }
 
-    private void removeUser() {
-        int row = userTable.getSelectedRow();
-        if (row < 0) {
-            JOptionPane.showMessageDialog(this, "Select a user to remove", "Warning", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-        MonitoredUser user = findUser((String) tableModel.getValueAt(row, 1));
+    private void confirmRemove(String userId) {
+        MonitoredUser user = findUser(userId);
         if (user == null) return;
+        int answer = JOptionPane.showConfirmDialog(this, "Remove " + user.displayName + " from your list?",
+            "Remove friend", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (answer != JOptionPane.YES_OPTION) return;
 
         monitoredUsers.remove(user);
-        UserInstanceTracker t = trackers.remove(user.userId);
+        UserInstanceTracker t = trackers.remove(userId);
         if (t != null) {
             stopTracking(t);
             if (t.window != null) t.window.dispose();
@@ -798,170 +863,6 @@ final class MainWindow extends JFrame {
         refreshUserList();
         saveUsers();
         log("Removed " + user.displayName + " from monitoring list");
-    }
-
-    /** Rebuilds the table from {@link #monitoredUsers}, keeping the current selection. */
-    private void refreshUserList() {
-        SwingUtilities.invokeLater(() -> {
-            int selectedRow = userTable.getSelectedRow();
-            Object selectedId = selectedRow >= 0 ? tableModel.getValueAt(selectedRow, 1) : null;
-
-            tableModel.setRowCount(0);
-            for (MonitoredUser u : monitoredUsers) {
-                UserInstanceTracker t = trackers.get(u.userId);
-                tableModel.addRow(new Object[]{
-                    u.displayName,
-                    u.userId,
-                    u.lastStatus != null ? u.lastStatus : "unknown",
-                    u.lastCheck != null ? u.lastCheck.format(CLOCK) : "never",
-                    t != null && t.tracking,
-                    "instances"
-                });
-            }
-
-            if (selectedId != null) {
-                for (int row = 0; row < tableModel.getRowCount(); row++) {
-                    if (selectedId.equals(tableModel.getValueAt(row, 1))) {
-                        userTable.setRowSelectionInterval(row, row);
-                        break;
-                    }
-                }
-            }
-        });
-    }
-
-    private void showUserSearch() {
-        JDialog dialog = new JDialog(this, "search users", true);
-        dialog.setSize(480, 520);
-        dialog.setLocationRelativeTo(this);
-        dialog.getContentPane().setBackground(Theme.BG);
-
-        JPanel panel = new JPanel(new BorderLayout(10, 10));
-        panel.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
-        panel.setBackground(Theme.BG);
-
-        JPanel top = new JPanel(new BorderLayout(10, 6));
-        top.setBackground(Theme.BG);
-        top.add(dimLabel("search by display name"), BorderLayout.NORTH);
-        JPanel row = new JPanel(new BorderLayout(6, 0));
-        row.setBackground(Theme.BG);
-        JTextField queryField = textField();
-        JButton searchBtn = button("search", Theme.ACCENT);
-        searchBtn.setForeground(Color.WHITE);
-        row.add(queryField, BorderLayout.CENTER);
-        row.add(searchBtn, BorderLayout.EAST);
-        top.add(row, BorderLayout.CENTER);
-        panel.add(top, BorderLayout.NORTH);
-
-        DefaultListModel<String> listModel = new DefaultListModel<>();
-        JList<String> list = new JList<>(listModel);
-        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        list.setFont(Theme.mono(Font.PLAIN, 12));
-        list.setBackground(Theme.SURFACE);
-        list.setForeground(Theme.TEXT);
-        list.setSelectionBackground(Theme.ACCENT_DIM);
-        list.setSelectionForeground(Theme.TEXT);
-        list.setFixedCellHeight(26);
-        JScrollPane scroll = new JScrollPane(list);
-        scroll.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1, true));
-        scroll.getViewport().setBackground(Theme.SURFACE);
-        panel.add(scroll, BorderLayout.CENTER);
-
-        // list entry text -> {userId, displayName}
-        Map<String, String[]> results = new HashMap<>();
-
-        searchBtn.addActionListener(e -> {
-            String query = queryField.getText().trim();
-            if (query.isEmpty()) return;
-            listModel.clear();
-            listModel.addElement("searching...");
-            scheduler.execute(() -> {
-                try {
-                    JsonArray found = api.searchUsers(query);
-                    SwingUtilities.invokeLater(() -> {
-                        listModel.clear();
-                        results.clear();
-                        if (found.size() == 0) { listModel.addElement("no results"); return; }
-                        for (int i = 0; i < found.size(); i++) {
-                            JsonObject u = found.get(i).getAsJsonObject();
-                            String id   = Json.str(u, "id");
-                            String name = Json.str(u, "displayName");
-                            if (id == null || name == null) continue;
-                            String entry = name + "  (" + Json.str(u, "state", "unknown") + ")";
-                            listModel.addElement(entry);
-                            results.put(entry, new String[]{id, name});
-                        }
-                    });
-                } catch (Exception ex) {
-                    if (isAuthFailure(ex)) return;
-                    SwingUtilities.invokeLater(() -> {
-                        listModel.clear();
-                        listModel.addElement("search failed: " + ex.getMessage());
-                    });
-                }
-            });
-        });
-
-        JButton selectBtn = button("select", Theme.ACCENT);
-        selectBtn.setForeground(Color.WHITE);
-        selectBtn.addActionListener(e -> {
-            String[] picked = results.get(list.getSelectedValue());
-            if (picked == null) return;
-            userIdField.setText(picked[0]);
-            displayNameField.setText(picked[1]);
-            dialog.dispose();
-        });
-        panel.add(selectBtn, BorderLayout.SOUTH);
-
-        dialog.add(panel);
-        queryField.addActionListener(e -> searchBtn.doClick());
-        list.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) { if (e.getClickCount() == 2) selectBtn.doClick(); }
-        });
-        dialog.setVisible(true);
-    }
-
-    /** The "instances" button in each table row. One class draws it and handles the click. */
-    private final class HistoryButtonCell extends AbstractCellEditor implements TableCellRenderer, TableCellEditor {
-        private final JButton renderButton = makeButton();
-        private final JButton editButton   = makeButton();
-        private String userId;
-
-        HistoryButtonCell() {
-            editButton.addActionListener(e -> {
-                String id = userId;
-                fireEditingStopped();
-                if (id != null) openUserWindow(id);
-            });
-        }
-
-        private JButton makeButton() {
-            JButton b = new JButton("instances");
-            b.setFont(Theme.ui(Font.PLAIN, 11));
-            b.setBackground(Theme.SURFACE2);
-            b.setForeground(Theme.ACCENT);
-            b.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(Theme.BORDER, 1, true),
-                BorderFactory.createEmptyBorder(2, 8, 2, 8)));
-            b.setCursor(new Cursor(Cursor.HAND_CURSOR));
-            b.setOpaque(true);
-            return b;
-        }
-
-        @Override public Component getTableCellRendererComponent(JTable table, Object value,
-                boolean isSelected, boolean hasFocus, int row, int column) {
-            renderButton.setBackground(isSelected ? Theme.ACCENT_DIM : Theme.SURFACE2);
-            return renderButton;
-        }
-
-        @Override public Component getTableCellEditorComponent(JTable table, Object value,
-                boolean isSelected, int row, int column) {
-            userId = row >= 0 && row < tableModel.getRowCount() ? (String) tableModel.getValueAt(row, 1) : null;
-            editButton.setBackground(Theme.ACCENT_DIM);
-            return editButton;
-        }
-
-        @Override public Object getCellEditorValue() { return "instances"; }
     }
 
     // ═════════════════════════════════════════════════════════════════════════
@@ -1008,7 +909,7 @@ final class MainWindow extends JFrame {
         try {
             int size = 16;
             BufferedImage icon = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g = icon.createGraphics();
+            java.awt.Graphics2D g = icon.createGraphics();
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setColor(Theme.ACCENT);
             g.fillOval(2, 2, size - 4, size - 4);
@@ -1059,6 +960,7 @@ final class MainWindow extends JFrame {
         }
         for (UserInstanceTracker t : trackers.values())
             if (t.window != null) t.window.dispose();
+        if (logDialog != null) logDialog.dispose();
         dispose();
     }
 

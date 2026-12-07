@@ -2,9 +2,10 @@
 
 A small desktop app (Java / Swing) that watches your VRChat friends and logs the instances (world rooms) people are in.
 
-- **Friend monitor** – add friends and see whether each is *online* (in-game), *active* (website/app only) or *offline*. You get a desktop notification when someone comes online.
-- **Instance log (you)** – records every world instance you join, with a link to launch it.
-- **Instance log (friends)** – tick "track" on a friend, or click their "instances" button, to log where they go.
+- **Friend dashboard** – cards for each friend with a big status badge (*In-game*, *Active*, *Offline*), summary tiles (click one to filter), search, filter and sort. You get a desktop notification when someone comes online.
+- **My instances** – records every world instance you join, with a link to launch it.
+- **Friend instances** – use a card's `···` menu to track a friend, or open their instance history.
+- **Tidy by default** – settings, the activity log, check-now and exit live in the `···` menu at the top right.
 - Runs in the system tray; closing the window hides it there.
 
 > Uses the unofficial VRChat API. Use at your own risk and keep poll intervals reasonable.
@@ -22,12 +23,13 @@ The build downloads the libraries listed in `deps.txt` into `lib/` (first time o
 
 ### Versions
 
-`version.txt` holds the current version (`MAJOR.MINOR.PATCH`). A plain build does **not** change it. To bump it as part of a build:
+`version.txt` holds the current version (`MAJOR.MINOR.PATCH`). Every build bumps the patch number and writes it back **only if the build succeeds**:
 
 ```
-build.bat patch     (./build.sh patch)   2.0.9 -> 2.0.10
+build.bat           (./build.sh)         2.0.9 -> 2.0.10
 build.bat minor     (./build.sh minor)   2.0.9 -> 2.1.0
 build.bat major     (./build.sh major)   2.0.9 -> 3.0.0
+build.bat none      (./build.sh none)    rebuild 2.0.9 without bumping
 ```
 
 ### Windows installer (optional)
@@ -43,6 +45,7 @@ Everything lives in `~/VRChatMonitor/` (on Windows: `C:\Users\<you>\VRChatMonito
 | `vrchat_auth.json` | the login session, so you do not sign in every time |
 | `vrchat_credentials.json` | your username only (the password is never stored) |
 | `monitored_users.json` | the friends you watch |
+| `settings.json` | check intervals and the notification switch |
 | `self_instances.json` | your instance history |
 | `user_instances_<id>.json` | one friend's instance history |
 
@@ -58,7 +61,9 @@ All code is in `src/vrcmonitor/`.
 |---|---|
 | `VRChatMonitor.java` | `main()`. Opens the login window, then the main window. |
 | `LoginWindow.java` | Sign-in screen: username/password, 2FA prompt, resumes a saved session. |
-| `MainWindow.java` | The main window: friends table, your instance log, tray icon, and the background polling that keeps them up to date. |
+| `MainWindow.java` | The main window: header, friend dashboard, your instance log, tray icon, and the background polling that keeps them up to date. |
+| `AddFriendDialog.java` | The "+ Add friend" dialog (search by name or enter an ID). |
+| `SettingsDialog.java` | The settings dialog (intervals, notifications). |
 | `UserInstanceWindow.java` | Popout showing one friend's instance history. |
 
 **Talking to VRChat**
@@ -77,6 +82,7 @@ All code is in `src/vrcmonitor/`.
 | `InstanceRecord.java` | One world instance that someone was seen in. |
 | `InstanceHistory.java` | A saved, duplicate-free list of `InstanceRecord`s. |
 | `UserInstanceTracker.java` | Per-friend tracking state (history, on/off, popout window). |
+| `Settings.java` | The user's options, saved to `settings.json`. |
 | `AppPaths.java` | Where the save files live. |
 | `Json.java` | Small null-safe JSON helpers. |
 
@@ -85,7 +91,10 @@ All code is in `src/vrcmonitor/`.
 | File | Role |
 |---|---|
 | `Theme.java` | Colours, fonts and the FlatLaf dark theme setup. |
-| `StatusCellRenderer.java` | The coloured status dot in the friends table. |
+| `Ui.java` | Shared widgets: rounded panels, status pills, avatars, the Friends / My instances switch. |
+| `FriendCard.java` | One friend's card and its `···` menu. |
+| `StatCard.java` | The summary tiles (In-game / Active / Offline / You). |
+| `CardGrid.java` | The wrapping grid the friend cards sit in. |
 | `InstanceLogHtml.java` | Builds the HTML table used by the instance logs. |
 | `Notifier.java` | Desktop notifications (Windows toast, macOS, Linux `notify-send`). |
 

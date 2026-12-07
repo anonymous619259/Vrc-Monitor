@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Builds target/vrchat-monitor-<version>.jar (a single runnable jar).
 #
-#   ./build.sh          build the version in version.txt
-#   ./build.sh patch    bump x.y.Z first, then build
-#   ./build.sh minor    bump x.Y.0 first, then build
-#   ./build.sh major    bump X.0.0 first, then build
+#   ./build.sh          bump x.y.Z (patch), then build
+#   ./build.sh minor    bump x.Y.0, then build
+#   ./build.sh major    bump X.0.0, then build
+#   ./build.sh none     build the current version without bumping
+#
+# version.txt is only updated after the build succeeds.
 #
 # Needs a JDK (javac and jar on PATH) and curl or wget. Libraries listed in
 # deps.txt are downloaded into lib/ the first time and reused afterwards.
@@ -22,16 +24,16 @@ echo "========================================"
 VERSION="$(tr -d '\r\n ' < version.txt)"
 IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
 
-case "${1:-}" in
-    "")    ;;
-    patch) PATCH=$((PATCH + 1)) ;;
-    minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
-    major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
-    *)     die "unknown option '$1' (use: patch, minor or major)" ;;
+BUMPED=0
+case "${1:-patch}" in
+    none)      ;;
+    patch)     PATCH=$((PATCH + 1)); BUMPED=1 ;;
+    minor)     MINOR=$((MINOR + 1)); PATCH=0; BUMPED=1 ;;
+    major|-mv) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0; BUMPED=1 ;;
+    *)         die "unknown option '$1' (use: patch, minor, major or none)" ;;
 esac
 VERSION="$MAJOR.$MINOR.$PATCH"
-[ -z "${1:-}" ] || echo "$VERSION" > version.txt
-echo "Version: $VERSION"
+echo "Building version: $VERSION"
 
 # ---- tools ------------------------------------------------------------------
 command -v javac >/dev/null || die "javac not found. Install a JDK (e.g. sudo apt install default-jdk)."
@@ -73,6 +75,11 @@ printf 'Main-Class: vrcmonitor.VRChatMonitor\nImplementation-Version: %s\n' "$VE
 
 mkdir -p target
 jar --create --file "target/vrchat-monitor-$VERSION.jar" --manifest build/manifest.txt -C build/classes .
+
+if [ "$BUMPED" = 1 ]; then
+    echo "$VERSION" > version.txt
+    echo "version.txt updated to $VERSION"
+fi
 
 rm -rf build
 echo

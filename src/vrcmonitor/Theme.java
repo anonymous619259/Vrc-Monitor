@@ -54,6 +54,11 @@ final class Theme {
         return String.format("#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
     }
 
+    /** The same colour with a different opacity (0-255). */
+    static Color alpha(Color c, int alpha) {
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), alpha);
+    }
+
     /** Installs FlatLaf (dark) and overrides its tokens with our palette. Call once, before creating windows. */
     static void install() {
         FlatDarkLaf.setup();
@@ -112,5 +117,18 @@ final class Theme {
 
         UIManager.put("OptionPane.background",        SURFACE);
         UIManager.put("OptionPane.messageForeground", TEXT);
+
+        UIManager.put("PopupMenu.background",              SURFACE2);
+        UIManager.put("PopupMenu.borderColor",             BORDER);
+        UIManager.put("PopupMenu.borderCornerRadius",      10);
+        UIManager.put("MenuItem.background",               SURFACE2);
+        UIManager.put("MenuItem.selectionBackground",      ACCENT_DIM);
+        UIManager.put("CheckBoxMenuItem.background",       SURFACE2);
+        UIManager.put("CheckBoxMenuItem.selectionBackground", ACCENT_DIM);
+        UIManager.put("ComboBox.background",               SURFACE2);
+        UIManager.put("ComboBox.buttonBackground",         SURFACE2);
+        UIManager.put("ComboBox.selectionBackground",      ACCENT_DIM);
+        UIManager.put("TextComponent.arc",                 8);
+        UIManager.put("ScrollPane.border",                 BorderFactory.createEmptyBorder());
     }
 }

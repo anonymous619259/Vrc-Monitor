@@ -30,6 +30,9 @@ final class InstanceHistory {
 
     synchronized List<InstanceRecord> snapshot() { return new ArrayList<>(records); }
 
+    /** The most recently added record, or null when empty. */
+    synchronized InstanceRecord latest() { return records.isEmpty() ? null : records.get(0); }
+
     synchronized int size() { return records.size(); }
 
     synchronized void clear() {
