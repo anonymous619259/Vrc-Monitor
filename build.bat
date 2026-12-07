@@ -4,10 +4,12 @@ cd /d "%~dp0"
 
 rem Builds target\vrchat-monitor-<version>.jar (a single runnable jar).
 rem
-rem   build.bat          build the version in version.txt
-rem   build.bat patch    bump x.y.Z first, then build
-rem   build.bat minor    bump x.Y.0 first, then build
-rem   build.bat major    bump X.0.0 first, then build   (-mv is accepted as an alias)
+rem   build.bat          bump x.y.Z (patch), then build
+rem   build.bat minor    bump x.Y.0, then build
+rem   build.bat major    bump X.0.0, then build   (-mv is accepted as an alias)
+rem   build.bat none     build the current version without bumping
+rem
+rem version.txt is only updated after the build succeeds.
 rem
 rem Needs a JDK (javac and jar on PATH). Libraries listed in deps.txt are
 rem downloaded into lib\ the first time and reused afterwards.
@@ -28,7 +30,8 @@ for /f "tokens=1-3 delims=." %%a in ("%VERSION%") do (
 
 set BUMP=%~1
 if /i "%BUMP%"=="-mv" set BUMP=major
-if not defined BUMP goto :version_done
+if not defined BUMP set BUMP=patch
+if /i "%BUMP%"=="none" goto :version_done
 if /i "%BUMP%"=="patch" (
     set /a PATCH+=1
 ) else if /i "%BUMP%"=="minor" (
@@ -39,11 +42,11 @@ if /i "%BUMP%"=="patch" (
     set MINOR=0
     set PATCH=0
 ) else (
-    echo Unknown option "%BUMP%". Use: patch, minor or major.
+    echo Unknown option "%BUMP%". Use: patch, minor, major or none.
     goto :fail
 )
 set VERSION=%MAJOR%.%MINOR%.%PATCH%
->version.txt echo %VERSION%
+set BUMPED=1
 :version_done
 echo Version: %VERSION%
 echo.
@@ -51,6 +54,14 @@ echo.
 rem ---- tools -----------------------------------------------------------------
 where javac >nul 2>nul || (echo javac not found. Install a JDK from https://adoptium.net/ & goto :fail)
 where jar   >nul 2>nul || (echo jar not found. Install a JDK from https://adoptium.net/ & goto :fail)
+
+rem ---- make sure the target jar is not locked by a running copy of the app ---
+if exist "target\vrchat-monitor-%VERSION%.jar" del /f /q "target\vrchat-monitor-%VERSION%.jar" >nul 2>nul
+if exist "target\vrchat-monitor-%VERSION%.jar" (
+    echo target\vrchat-monitor-%VERSION%.jar is in use. VRChat Monitor is probably still running.
+    echo Right-click its system tray icon and choose exit, then run this again.
+    goto :fail
+)
 
 rem ---- libraries -------------------------------------------------------------
 echo Checking libraries...
@@ -90,6 +101,10 @@ jar --create --file "target\vrchat-monitor-%VERSION%.jar" --manifest build\manif
 if errorlevel 1 goto :fail
 
 rmdir /s /q build
+if defined BUMPED (
+    >version.txt echo %VERSION%
+    echo version.txt updated to %VERSION%
+)
 echo.
 echo ========================================
 echo  Build successful: v%VERSION%

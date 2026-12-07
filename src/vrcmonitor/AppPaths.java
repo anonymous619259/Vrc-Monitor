@@ -15,6 +15,7 @@ final class AppPaths {
     static final Path AUTH           = DIR.resolve("vrchat_auth.json");
     static final Path USERS          = DIR.resolve("monitored_users.json");
     static final Path SELF_INSTANCES = DIR.resolve("self_instances.json");
+    static final Path SETTINGS       = DIR.resolve("settings.json");
 
     static Path userInstances(String userId) {
         return DIR.resolve("user_instances_" + userId.replaceAll("[^a-zA-Z0-9_-]", "") + ".json");
