@@ -1,0 +1,13 @@
+# Build output
+build/
+target/
+
+# Libraries are downloaded by build.bat / build.sh (see deps.txt)
+lib/
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

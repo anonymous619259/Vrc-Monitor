@@ -1,118 +1,65 @@
 @echo off
+setlocal enableextensions
+cd /d "%~dp0"
+
+rem Wraps the jar from build.bat into a Windows installer (.exe) with jpackage.
+rem Needs JDK 16+ and, for the installer, WiX Toolset v3. Without WiX it falls back
+rem to a portable app folder (no installer).
+
 echo ========================================
-echo  VRChat Monitor - Package as EXE
+echo  VRChat Monitor - package for Windows
 echo ========================================
 echo.
 
-REM Read version from version.txt
-set VERSION_FILE=version.txt
-if not exist "%VERSION_FILE%" (
-    echo ERROR: version.txt not found. Run build.bat first.
-    pause
-    exit /b 1
+if not exist version.txt (
+    echo version.txt not found. Run build.bat first.
+    goto :fail
 )
-set /p APP_VERSION=<%VERSION_FILE%
-echo Version: %APP_VERSION%
-echo.
+set /p VERSION=<version.txt
+set JAR=vrchat-monitor-%VERSION%.jar
+echo Version: %VERSION%
 
-REM Check JAR exists
-if not exist "target\vrchat-monitor-%APP_VERSION%.jar" (
-    echo ERROR: target\vrchat-monitor-%APP_VERSION%.jar not found. Run build.bat first.
-    pause
-    exit /b 1
+if not exist "target\%JAR%" (
+    echo target\%JAR% not found. Run build.bat first.
+    goto :fail
 )
+where jpackage >nul 2>nul || (echo jpackage not found. Install JDK 16 or newer from https://adoptium.net/ & goto :fail)
 
-REM Check jpackage is available (JDK 14+)
-where jpackage >nul 2>nul
-if %ERRORLEVEL% NEQ 0 (
-    echo ERROR: jpackage not found.
-    echo Make sure you have JDK 14 or newer installed and JAVA_HOME is set.
-    echo Download from: https://adoptium.net/
-    pause
-    exit /b 1
-)
+rem jpackage wants a folder containing just the jar
+if exist target\input rmdir /s /q target\input
+if exist target\pkg   rmdir /s /q target\pkg
+mkdir target\input
+copy /y "target\%JAR%" "target\input\%JAR%" >nul
 
-echo Step 1: Cleaning old output...
-if exist "target\pkg"   call :nuke "target\pkg"
-if exist "target\input" call :nuke "target\input"
-
-echo.
-echo Step 2: Staging JAR into clean input folder...
-mkdir "target\input"
-copy /Y "target\vrchat-monitor-%APP_VERSION%.jar" "target\input\vrchat-monitor-%APP_VERSION%.jar" >nul
-
-echo.
-echo Step 3: Running jpackage...
-echo This may take a minute...
-echo.
-
-jpackage ^
-  --input "target\input" ^
-  --name "VRChatMonitor" ^
-  --main-jar vrchat-monitor-%APP_VERSION%.jar ^
-  --main-class VRChatMonitor ^
-  --type exe ^
-  --dest "target\pkg" ^
-  --app-version %APP_VERSION% ^
-  --description "VRChat friend status monitor" ^
-  --win-dir-chooser ^
-  --win-shortcut ^
-  --win-menu ^
-  --win-console
-
-if %ERRORLEVEL% NEQ 0 (
-    echo.
-    echo Packaging as installer failed. Trying app-image fallback...
-    echo (If you want a proper installer, install WiX v3: https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314.exe)
-    echo.
-
-    jpackage ^
-      --input "target\input" ^
-      --name "VRChatMonitor" ^
-      --main-jar vrchat-monitor-%APP_VERSION%.jar ^
-      --main-class VRChatMonitor ^
-      --type app-image ^
-      --dest "target\pkg" ^
-      --app-version %APP_VERSION% ^
-      --description "VRChat friend status monitor" ^
-      --win-console
-
-    if %ERRORLEVEL% NEQ 0 (
-        echo.
-        echo ========================================
-        echo  Packaging Failed (both methods).
-        echo ========================================
-        pause
-        exit /b 1
-    )
-
-    echo.
-    echo ========================================
-    echo  Packaged as app-image (no installer)
-    echo ========================================
-    echo.
-    echo Output: target\pkg\VRChatMonitor\VRChatMonitor.exe
-    echo.
-) else (
-    echo.
-    echo ========================================
-    echo  Packaging Successful!
-    echo ========================================
-    echo.
-    echo Installer: target\pkg\VRChatMonitor-%APP_VERSION%.exe
-    echo.
+echo Building installer (this can take a minute)...
+jpackage --input target\input --name VRChatMonitor --main-jar %JAR% --main-class vrcmonitor.VRChatMonitor --type exe --dest target\pkg --app-version %VERSION% --description "VRChat friend status monitor" --win-dir-chooser --win-shortcut --win-menu --win-console
+if not errorlevel 1 (
+    set RESULT=target\pkg\VRChatMonitor-%VERSION%.exe
+    goto :success
 )
 
-REM Clean up staging folder
-call :nuke "target\input"
+echo.
+echo Installer build failed - probably WiX Toolset v3 is missing
+echo (https://github.com/wixtoolset/wix3/releases). Building a portable app folder instead...
+jpackage --input target\input --name VRChatMonitor --main-jar %JAR% --main-class vrcmonitor.VRChatMonitor --type app-image --dest target\pkg --app-version %VERSION% --description "VRChat friend status monitor" --win-console
+if errorlevel 1 goto :fail
+set RESULT=target\pkg\VRChatMonitor\VRChatMonitor.exe
 
-pause
-goto :eof
+:success
+rmdir /s /q target\input
+echo.
+echo ========================================
+echo  Packaged: %RESULT%
+echo ========================================
+call :pause_if_double_clicked
+exit /b 0
 
-:nuke
-    REM Fast deep-tree delete via robocopy empty-dir mirror trick
-    mkdir "%~1_empty" >nul 2>nul
-    robocopy "%~1_empty" "%~1" /MIR /NFL /NDL /NJH /NJS /NC /NS >nul 2>nul
-    rmdir /s /q "%~1"      >nul 2>nul
-    rmdir /s /q "%~1_empty" >nul 2>nul
-    exit /b 0
+:fail
+echo.
+echo Packaging failed.
+call :pause_if_double_clicked
+exit /b 1
+
+:pause_if_double_clicked
+echo %cmdcmdline% | find /i "/c" >nul && pause
+exit /b 0
