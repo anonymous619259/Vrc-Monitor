@@ -44,5 +44,5 @@ final class StatCard extends Ui.RoundedPanel {
     void setSubtitle(String text)  { subLabel.setText(text.isEmpty() ? " " : text); }
 
     /** Highlights the card's border (used to show which filter is selected). */
-    void setActive(boolean active) { setBorderColor(active ? accent : Theme.BORDER); }
+    void setActive(boolean active) { setBorderColor(active ? accent : Theme.GLASS_BORDER); }
 }

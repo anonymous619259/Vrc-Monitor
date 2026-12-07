@@ -43,7 +43,7 @@ final class AddFriendDialog extends JDialog {
         super(owner, "Add friend", true);
         getContentPane().setBackground(Theme.BG);
 
-        JPanel root = new JPanel(new BorderLayout(0, 12));
+        JPanel root = new Glass.Backdrop(this, new BorderLayout(0, 12));
         root.setBorder(BorderFactory.createEmptyBorder(20, 22, 16, 22));
         root.setBackground(Theme.BG);
 
@@ -51,6 +51,7 @@ final class AddFriendDialog extends JDialog {
         JTextField query = new JTextField();
         Ui.placeholder(query, "Search by display name");
         query.setFont(Theme.ui(Font.PLAIN, 13));
+        query.setOpaque(false);
         JButton searchButton = Ui.primary("Search");
         JPanel searchRow = new JPanel(new BorderLayout(8, 0));
         searchRow.setOpaque(false);
@@ -68,13 +69,20 @@ final class AddFriendDialog extends JDialog {
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setFont(Theme.ui(Font.PLAIN, 13));
         list.setFixedCellHeight(28);
+        list.setOpaque(false);
+        list.setBackground(new java.awt.Color(0, 0, 0, 0));
         JScrollPane scroll = new JScrollPane(list);
-        scroll.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1, true));
+        scroll.setBorder(BorderFactory.createLineBorder(Theme.GLASS_BORDER, 1, true));
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.getVerticalScrollBar().setOpaque(false);
         scroll.setPreferredSize(new Dimension(420, 170));
         root.add(scroll, BorderLayout.CENTER);
 
         // Manual fields + buttons
         idField.setFont(Theme.ui(Font.PLAIN, 13));
+        idField.setOpaque(false);
+        nameField.setOpaque(false);
         nameField.setFont(Theme.ui(Font.PLAIN, 13));
         Ui.placeholder(idField, "usr_...");
         Ui.placeholder(nameField, "Display name");

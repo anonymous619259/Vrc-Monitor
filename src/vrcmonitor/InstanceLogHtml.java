@@ -12,22 +12,21 @@ final class InstanceLogHtml {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     static String render(List<InstanceRecord> records, String emptyMessage) {
-        String bg       = Theme.hex(Theme.SURFACE);
-        String altBg    = Theme.hex(Theme.SURFACE2);
         String fg       = Theme.hex(Theme.TEXT);
         String dim      = Theme.hex(Theme.TEXT_DIM);
         String link     = Theme.hex(Theme.ACCENT);
         String liveDot  = Theme.hex(Theme.DOT_ONLINE);
 
+        // No background colours here: the pane is transparent so the glass shows through.
         StringBuilder sb = new StringBuilder();
-        sb.append("<html><body style='font-family:Consolas,monospace;font-size:13px;background-color:")
-          .append(bg).append(";color:").append(fg).append(";margin:10px;'>");
+        sb.append("<html><body style='font-family:Consolas,monospace;font-size:13px;color:")
+          .append(fg).append(";margin:10px;'>");
 
         if (records.isEmpty()) {
             sb.append("<p style='color:").append(dim).append(";'>").append(escape(emptyMessage)).append("</p>");
         } else {
             sb.append("<table cellspacing='0' cellpadding='6' width='100%'>")
-              .append("<tr style='background-color:").append(altBg).append(";'>")
+              .append("<tr>")
               .append("<th align='left' style='color:").append(dim).append(";'>#</th>")
               .append("<th align='left' style='width:16px;'></th>")
               .append("<th align='left'>World ID</th>")
@@ -37,9 +36,8 @@ final class InstanceLogHtml {
 
             for (int i = 0; i < records.size(); i++) {
                 InstanceRecord r = records.get(i);
-                String rowBg = (i % 2 == 0) ? bg : altBg;
                 String dot = r.fromWebSocket ? "<span style='color:" + liveDot + ";'>&#9679;</span>" : "";
-                sb.append("<tr style='background-color:").append(rowBg).append(";'>")
+                sb.append("<tr>")
                   .append("<td style='color:").append(dim).append(";'>").append(i + 1).append("</td>")
                   .append("<td>").append(dot).append("</td>")
                   .append("<td style='font-size:11px;'><a href='").append(escape(r.launchUrl()))

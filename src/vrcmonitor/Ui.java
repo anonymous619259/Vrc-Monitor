@@ -2,6 +2,7 @@ package vrcmonitor;
 
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
+import javax.swing.ButtonModel;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -14,8 +15,10 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
+import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.geom.RoundRectangle2D;
 import java.util.function.IntConsumer;
@@ -48,24 +51,24 @@ final class Ui {
         return l;
     }
 
-    /** Accent-coloured call-to-action button. */
+    /** Call-to-action button: a deep-purple frosted button. */
     static JButton primary(String text) {
-        JButton b = new JButton(text);
+        GlassButton b = new GlassButton(text,
+            Theme.alpha(Theme.ACCENT_DIM, 190), Theme.alpha(Theme.ACCENT, 215), Theme.alpha(Theme.ACCENT_DIM, 235),
+            new Color(255, 255, 255, 70), new Color(255, 255, 255, 120));
         b.setFont(Theme.ui(Font.BOLD, 12));
-        b.putClientProperty("JButton.buttonType", "default");
-        b.setBackground(Theme.ACCENT);
         b.setForeground(Color.WHITE);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return b;
     }
 
-    /** Flat, borderless button for secondary actions. */
+    /** Secondary button: dark frosted glass. */
     static JButton ghost(String text) {
-        JButton b = new JButton(text);
+        GlassButton b = new GlassButton(text,
+            Theme.GLASS_BUTTON, Theme.GLASS_BUTTON_HOVER, Theme.GLASS_BUTTON_PRESS,
+            Theme.GLASS_BUTTON_EDGE, new Color(255, 255, 255, 90));
         b.setFont(Theme.ui(Font.PLAIN, 12));
-        b.putClientProperty("JButton.buttonType", "toolBarButton");
-        b.setForeground(Theme.TEXT_DIM);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setForeground(new Color(205, 205, 215));
+        b.setMargin(new Insets(4, 10, 4, 10));
         return b;
     }
 
@@ -78,12 +81,58 @@ final class Ui {
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
     }
 
+    // ── Glass button ─────────────────────────────────────────────────────────
+
+    /** A translucent rounded button with a soft top highlight and a thin light edge. */
+    static final class GlassButton extends JButton {
+        private final Color fill, hoverFill, pressFill, edge, hoverEdge;
+
+        GlassButton(String text, Color fill, Color hoverFill, Color pressFill, Color edge, Color hoverEdge) {
+            super(text);
+            this.fill      = fill;
+            this.hoverFill = hoverFill;
+            this.pressFill = pressFill;
+            this.edge      = edge;
+            this.hoverEdge = hoverEdge;
+            setContentAreaFilled(false);
+            setOpaque(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setRolloverEnabled(true);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            putClientProperty("JComponent.minimumWidth", 0);
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            antialias(g2);
+            ButtonModel m = getModel();
+            boolean lit = isEnabled() && m.isRollover();
+            Color bg = !isEnabled() ? Theme.alpha(fill, fill.getAlpha() / 2)
+                     : m.isPressed() ? pressFill
+                     : lit ? hoverFill : fill;
+
+            RoundRectangle2D.Float shape =
+                new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, 12, 12);
+            g2.setColor(bg);
+            g2.fill(shape);
+            g2.setPaint(new GradientPaint(0, 0, new Color(255, 255, 255, 28),
+                0, Math.max(1, getHeight()), new Color(255, 255, 255, 0)));
+            g2.fill(shape);
+            g2.setColor(lit ? hoverEdge : edge);
+            g2.draw(shape);
+            g2.dispose();
+
+            super.paintComponent(g); // text
+        }
+    }
+
     // ── Rounded panel ────────────────────────────────────────────────────────
 
     /** A panel with a rounded, bordered background. */
     static class RoundedPanel extends JPanel {
-        private Color fill   = Theme.SURFACE;
-        private Color border = Theme.BORDER;
+        private Color fill   = Theme.GLASS_PANEL;
+        private Color border = Theme.GLASS_BORDER;
         private final int arc;
 
         RoundedPanel() { this(16); }
@@ -207,7 +256,7 @@ final class Ui {
         Segmented(String[] labels, IntConsumer onSelect) {
             super(14);
             setLayout(new FlowLayout(FlowLayout.LEFT, 3, 3));
-            setFill(Theme.SURFACE);
+            setFill(Theme.GLASS_BUTTON);
             ButtonGroup group = new ButtonGroup();
             for (int i = 0; i < labels.length; i++) {
                 final int index = i;
@@ -237,7 +286,7 @@ final class Ui {
             if (isSelected()) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 antialias(g2);
-                g2.setColor(Theme.ACCENT);
+                g2.setColor(Theme.alpha(Theme.ACCENT, 215));
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
                 g2.dispose();
             }
