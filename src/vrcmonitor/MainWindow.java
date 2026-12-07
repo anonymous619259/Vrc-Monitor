@@ -35,6 +35,7 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Frame;
+import java.awt.Graphics;
 import java.awt.GridLayout;
 import java.awt.MenuItem;
 import java.awt.PopupMenu;
@@ -128,6 +129,7 @@ final class MainWindow extends JFrame {
 
     private final JTextArea logArea = new JTextArea();
     private JDialog logDialog;
+    private Glass.Backdrop backdrop;
 
     MainWindow(VRChatApiClient api, Runnable onSessionExpired) {
         this.api = api;
@@ -166,7 +168,7 @@ final class MainWindow extends JFrame {
 
         logArea.setEditable(false);
         logArea.setFont(Theme.mono(Font.PLAIN, 11));
-        logArea.setBackground(Theme.SURFACE);
+        logArea.setOpaque(false);
         logArea.setForeground(Theme.TEXT_DIM);
         logArea.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
 
@@ -175,8 +177,8 @@ final class MainWindow extends JFrame {
         views.add(buildFriendsView(), "friends");
         views.add(buildSelfView(), "mine");
 
-        JPanel root = new JPanel(new BorderLayout());
-        root.setBackground(Theme.BG);
+        backdrop = new Glass.Backdrop(this);
+        JPanel root = backdrop;
         root.add(buildHeader(), BorderLayout.NORTH);
         root.add(views, BorderLayout.CENTER);
         setContentPane(root);
@@ -187,11 +189,16 @@ final class MainWindow extends JFrame {
     }
 
     private JPanel buildHeader() {
-        JPanel header = new JPanel(new BorderLayout(16, 0));
-        header.setBackground(Theme.SURFACE);
-        header.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.BORDER),
-            BorderFactory.createEmptyBorder(12, 20, 12, 20)));
+        JPanel header = new JPanel(new BorderLayout(16, 0)) {
+            @Override protected void paintComponent(Graphics g) {
+                g.setColor(Theme.GLASS_BAR);
+                g.fillRect(0, 0, getWidth(), getHeight());
+                g.setColor(Theme.GLASS_BORDER);
+                g.fillRect(0, getHeight() - 1, getWidth(), 1);
+            }
+        };
+        header.setOpaque(false);
+        header.setBorder(BorderFactory.createEmptyBorder(12, 20, 12, 20));
 
         Ui.Segmented switcher = new Ui.Segmented(new String[]{"Friends", "My instances"},
             i -> viewLayout.show(views, i == 0 ? "friends" : "mine"));
@@ -235,6 +242,9 @@ final class MainWindow extends JFrame {
         });
         filterBox.addActionListener(e -> refreshUserList());
         sortBox.addActionListener(e -> refreshUserList());
+        searchField.setOpaque(false);
+        filterBox.setOpaque(false);
+        sortBox.setOpaque(false);
         JPanel toolbar = new JPanel(new BorderLayout(10, 0));
         toolbar.setOpaque(false);
         toolbar.add(searchField, BorderLayout.CENTER);
@@ -251,6 +261,7 @@ final class MainWindow extends JFrame {
         gridScroll.setOpaque(false);
         gridScroll.getViewport().setOpaque(false);
         gridScroll.getVerticalScrollBar().setUnitIncrement(24);
+        gridScroll.getVerticalScrollBar().setOpaque(false);
 
         JButton addButton = Ui.primary("+ Add friend");
         addButton.addActionListener(e -> showAddFriend());
@@ -283,13 +294,19 @@ final class MainWindow extends JFrame {
 
         selfLogPane.setEditable(false);
         selfLogPane.setContentType("text/html");
-        selfLogPane.setBackground(Theme.SURFACE);
+        selfLogPane.setOpaque(false);
         selfLogPane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
         selfLogPane.addHyperlinkListener(this::openLink);
         JScrollPane scroll = new JScrollPane(selfLogPane);
-        scroll.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1, true));
-        scroll.getViewport().setBackground(Theme.SURFACE);
-        view.add(scroll, BorderLayout.CENTER);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.getVerticalScrollBar().setOpaque(false);
+        Ui.RoundedPanel logCard = new Ui.RoundedPanel(12);
+        logCard.setLayout(new BorderLayout());
+        logCard.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+        logCard.add(scroll, BorderLayout.CENTER);
+        view.add(logCard, BorderLayout.CENTER);
 
         view.add(Ui.label("Logs every new instance you join while in-game · click a world id to launch it",
             Theme.mono(Font.PLAIN, 10), Theme.TEXT_FAINT), BorderLayout.SOUTH);
@@ -368,17 +385,22 @@ final class MainWindow extends JFrame {
             logDialog.setLocationRelativeTo(this);
 
             JScrollPane scroll = new JScrollPane(logArea);
-            scroll.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1, true));
+            scroll.setBorder(BorderFactory.createEmptyBorder());
+            scroll.setOpaque(false);
+            scroll.getViewport().setOpaque(false);
+            scroll.getVerticalScrollBar().setOpaque(false);
+            Ui.RoundedPanel logCard = new Ui.RoundedPanel(12);
+            logCard.setLayout(new BorderLayout());
+            logCard.add(scroll, BorderLayout.CENTER);
             JButton clear = Ui.ghost("Clear");
             clear.addActionListener(e -> logArea.setText(""));
             JPanel bar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
             bar.setOpaque(false);
             bar.add(clear);
 
-            JPanel panel = new JPanel(new BorderLayout(0, 8));
-            panel.setBackground(Theme.BG);
+            JPanel panel = new Glass.Backdrop(logDialog, new BorderLayout(0, 8));
             panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-            panel.add(scroll, BorderLayout.CENTER);
+            panel.add(logCard, BorderLayout.CENTER);
             panel.add(bar, BorderLayout.SOUTH);
             logDialog.setContentPane(panel);
         }
@@ -940,6 +962,7 @@ final class MainWindow extends JFrame {
     }
 
     private void showFromTray() {
+        if (!isVisible() && backdrop != null) backdrop.refresh(); // window is hidden, so the snapshot is clean
         setVisible(true);
         setState(Frame.NORMAL);
         toFront();

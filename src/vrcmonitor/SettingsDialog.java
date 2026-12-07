@@ -22,7 +22,7 @@ final class SettingsDialog extends JDialog {
         super(owner, "Settings", true);
         getContentPane().setBackground(Theme.BG);
 
-        JPanel root = new JPanel(new BorderLayout(0, 16));
+        JPanel root = new Glass.Backdrop(this, new BorderLayout(0, 16));
         root.setBorder(BorderFactory.createEmptyBorder(20, 22, 16, 22));
         root.setBackground(Theme.BG);
 

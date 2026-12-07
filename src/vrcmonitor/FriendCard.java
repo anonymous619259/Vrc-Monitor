@@ -115,10 +115,9 @@ final class FriendCard extends Ui.RoundedPanel {
     }
 
     private void setHover(boolean hover) {
-        Color fill = hover ? Theme.SURFACE2 : Theme.SURFACE;
-        setFill(fill);
-        setBorderColor(hover ? Theme.ACCENT_DIM : Theme.BORDER);
-        avatar.setRing(fill);
+        setFill(hover ? Theme.GLASS_PANEL_HOVER : Theme.GLASS_PANEL);
+        setBorderColor(hover ? Theme.GLASS_BORDER_HOVER : Theme.GLASS_BORDER);
+        avatar.setRing(hover ? Theme.SURFACE2 : Theme.SURFACE);
     }
 
     private void showMenu(Component invoker, int x, int y) {

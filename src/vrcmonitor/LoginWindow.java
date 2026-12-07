@@ -64,7 +64,7 @@ final class LoginWindow extends JFrame {
         setLocationRelativeTo(null);
         getContentPane().setBackground(Theme.BG);
 
-        JPanel main = new JPanel();
+        Glass.Backdrop main = new Glass.Backdrop(this);
         main.setLayout(new BoxLayout(main, BoxLayout.Y_AXIS));
         main.setBorder(BorderFactory.createEmptyBorder(36, 36, 24, 36));
         main.setBackground(Theme.BG);
@@ -89,11 +89,8 @@ final class LoginWindow extends JFrame {
         main.add(fieldPanel("password", passwordField));
         main.add(Box.createVerticalStrut(20));
 
-        loginButton = new JButton("sign in");
+        loginButton = Ui.primary("sign in");
         loginButton.setFont(Theme.ui(Font.PLAIN, 13));
-        loginButton.putClientProperty("JButton.buttonType", "default");
-        loginButton.setBackground(Theme.ACCENT);
-        loginButton.setForeground(Color.WHITE);
         loginButton.setAlignmentX(Component.LEFT_ALIGNMENT);
         loginButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
         loginButton.addActionListener(e -> performLogin());
@@ -110,16 +107,22 @@ final class LoginWindow extends JFrame {
         logArea = new JTextArea(10, 30);
         logArea.setEditable(false);
         logArea.setFont(Theme.mono(Font.PLAIN, 11));
-        logArea.setBackground(Theme.SURFACE);
+        logArea.setOpaque(false);
         logArea.setForeground(Theme.TEXT_DIM);
         logArea.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
         logArea.setLineWrap(true);
         JScrollPane scroll = new JScrollPane(logArea);
-        scroll.setBorder(BorderFactory.createLineBorder(Theme.BORDER, 1, true));
-        scroll.setAlignmentX(Component.LEFT_ALIGNMENT);
-        main.add(scroll);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.getVerticalScrollBar().setOpaque(false);
+        Ui.RoundedPanel logCard = new Ui.RoundedPanel(12);
+        logCard.setLayout(new java.awt.BorderLayout());
+        logCard.add(scroll, java.awt.BorderLayout.CENTER);
+        logCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        main.add(logCard);
 
-        add(main);
+        setContentPane(main);
         passwordField.addActionListener(e -> performLogin());
         usernameField.addActionListener(e -> passwordField.requestFocus());
     }
@@ -127,7 +130,7 @@ final class LoginWindow extends JFrame {
     private JPanel fieldPanel(String labelText, JTextField field) {
         JPanel p = new JPanel();
         p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-        p.setBackground(Theme.BG);
+        p.setOpaque(false);
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JLabel label = new JLabel(labelText);
@@ -139,6 +142,7 @@ final class LoginWindow extends JFrame {
 
         field.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
         field.setFont(Theme.ui(Font.PLAIN, 13));
+        field.setOpaque(false);
         field.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(field);
         return p;
@@ -302,6 +306,8 @@ final class LoginWindow extends JFrame {
         SwingUtilities.invokeLater(() -> {
             String username = usernameField.getText().trim();
             if (!username.isEmpty()) saveUsername(username);
+            setVisible(false); // keep this window out of the main window's glass snapshot (it stays displayable until dispose)
+            try { Thread.sleep(150); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
             listener.onLoginSuccess(api); // creates the main window first, so the app never has zero windows
             dispose();
         });

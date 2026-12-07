@@ -91,7 +91,8 @@ All code is in `src/vrcmonitor/`.
 | File | Role |
 |---|---|
 | `Theme.java` | Colours, fonts and the FlatLaf dark theme setup. |
-| `Ui.java` | Shared widgets: rounded panels, status pills, avatars, the Friends / My instances switch. |
+| `Ui.java` | Shared widgets: rounded panels, status pills, avatars, frosted-glass buttons, the Friends / My instances switch. |
+| `Glass.java` | The frosted-glass window background: snapshots and blurs the desktop behind the window, then tints it. |
 | `FriendCard.java` | One friend's card and its `···` menu. |
 | `StatCard.java` | The summary tiles (In-game / Active / Offline / You). |
 | `CardGrid.java` | The wrapping grid the friend cards sit in. |

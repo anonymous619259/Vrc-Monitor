@@ -24,8 +24,21 @@ final class Theme {
     static final Color WARNING    = new Color(230, 168, 60);
     static final Color ERROR      = new Color(220, 80, 80);
     static final Color TEXT       = new Color(215, 215, 220);
-    static final Color TEXT_DIM   = new Color(120, 120, 130);
-    static final Color TEXT_FAINT = new Color(70, 70, 80);
+    static final Color TEXT_DIM   = new Color(160, 160, 172);
+    static final Color TEXT_FAINT = new Color(120, 120, 134);
+
+    // Frosted glass: translucent colours that let the blurred backdrop (see Glass) show through.
+    static final Color GLASS_TINT          = new Color(18, 18, 26, 150);    // over the whole window
+    static final Color GLASS_BAR           = new Color(0, 0, 0, 70);        // header strip
+    static final Color GLASS_PANEL         = new Color(255, 255, 255, 18);  // cards: slightly lighter frost
+    static final Color GLASS_PANEL_HOVER   = new Color(255, 255, 255, 34);
+    static final Color GLASS_BORDER        = new Color(255, 255, 255, 38);
+    static final Color GLASS_BORDER_HOVER  = new Color(124, 93, 250, 170);
+    // Buttons: darker frost than the panels
+    static final Color GLASS_BUTTON        = new Color(8, 8, 14, 150);
+    static final Color GLASS_BUTTON_HOVER  = new Color(40, 40, 56, 170);
+    static final Color GLASS_BUTTON_PRESS  = new Color(0, 0, 0, 200);
+    static final Color GLASS_BUTTON_EDGE   = new Color(255, 255, 255, 46);
 
     static final Color DOT_ONLINE  = new Color(74, 197, 120);
     static final Color DOT_ACTIVE  = new Color(230, 168, 60);
@@ -73,12 +86,12 @@ final class Theme {
         UIManager.put("TabbedPane.underlineColor",     ACCENT);
         UIManager.put("TabbedPane.focusColor",         SURFACE2);
 
-        UIManager.put("TextField.background", SURFACE2);
+        UIManager.put("TextField.background", new Color(8, 8, 14, 120));
         UIManager.put("TextField.foreground", TEXT);
         UIManager.put("TextField.border", BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(BORDER, 1, true),
+            BorderFactory.createLineBorder(GLASS_BUTTON_EDGE, 1, true),
             BorderFactory.createEmptyBorder(5, 8, 5, 8)));
-        UIManager.put("PasswordField.background", SURFACE2);
+        UIManager.put("PasswordField.background", new Color(8, 8, 14, 120));
 
         UIManager.put("TextArea.background", SURFACE2);
         UIManager.put("TextArea.foreground", TEXT);
@@ -100,8 +113,8 @@ final class Theme {
 
         UIManager.put("ScrollBar.width",       8);
         UIManager.put("ScrollBar.thumbArc",    999);
-        UIManager.put("ScrollBar.thumb",       BORDER);
-        UIManager.put("ScrollBar.track",       SURFACE);
+        UIManager.put("ScrollBar.thumb",       new Color(255, 255, 255, 70));
+        UIManager.put("ScrollBar.track",       new Color(0, 0, 0, 0));
         UIManager.put("ScrollPane.background", SURFACE);
 
         UIManager.put("Button.arc",                6);
